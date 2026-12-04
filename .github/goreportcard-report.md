@@ -1,11 +1,11 @@
 # Go Report Card
 
-**Grade: A+** (99.1%)
+**Grade: A+** (100.0%)
 
 | Metric | Value |
 | ------ | ----- |
 | Files | 25 |
-| Issues | 2 |
+| Issues | 0 |
 
 ## Checks
 
@@ -13,19 +13,12 @@
 | ----- | ----- |
 | gofmt | 100% |
 | go_vet | 100% |
-| gocyclo | 92% |
+| gocyclo | 100% |
 | ineffassign | 100% |
 | license | 100% |
 | misspell | 100% |
 
-## Issues
-
-### gocyclo
-
-- `internal/generator/firefox_test.go`
-  - Line 16: cyclomatic complexity 32 for function TestCertificateProfiles
-- `internal/generator/certs.go`
-  - Line 22: cyclomatic complexity 16 for function MakeCerts
+No issues found. Nice work!
 
 ---
 
