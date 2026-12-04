@@ -30,7 +30,9 @@ func TestCertificateProfiles(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			configureCertificateProfile(t, test.forK8s, test.forFirefox)
-			generator.MakeCerts()
+			if err := generator.MakeCerts(); err != nil {
+				t.Fatal(err)
+			}
 
 			name := "example.test"
 			if test.forK8s {
@@ -39,71 +41,84 @@ func TestCertificateProfiles(t *testing.T) {
 			base := filepath.Join(define.APP_OUTPUT_DIR, name)
 			cert := readProfileCertificate(t, base+".pem.crt")
 			isFirefox := test.forFirefox && !test.forK8s
-			if !cert.BasicConstraintsValid || cert.IsCA != (!test.forK8s && !isFirefox) {
-				t.Fatalf("unexpected certificate CA constraints: valid=%v, CA=%v", cert.BasicConstraintsValid, cert.IsCA)
-			}
-			if len(cert.ExtKeyUsage) != 1 || cert.ExtKeyUsage[0] != x509.ExtKeyUsageServerAuth {
-				t.Fatalf("expected serverAuth usage, got %v", cert.ExtKeyUsage)
-			}
-			for _, host := range []string{"example.test", "service.example.test", "127.0.0.1", "::1"} {
-				if err := cert.VerifyHostname(host); err != nil {
-					t.Errorf("certificate does not cover %s: %v", host, err)
-				}
-			}
-			if err := cert.VerifyHostname("unrelated.test"); err == nil {
-				t.Error("certificate unexpectedly covers an unrelated hostname")
-			}
-			if test.forK8s {
-				if err := cert.VerifyHostname("localhost"); err != nil {
-					t.Errorf("K8s certificate does not cover localhost: %v", err)
-				}
-			}
-			der, err := os.ReadFile(base + ".der.crt")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(der, cert.Raw) {
-				t.Error("DER certificate does not match the PEM certificate")
-			}
-
-			if !isFirefox {
-				if err := cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature); err != nil {
-					t.Errorf("expected a self-signed certificate: %v", err)
-				}
-				if _, err := os.Stat(base + ".rootCA.pem"); !os.IsNotExist(err) {
-					t.Errorf("unexpected Firefox root certificate: %v", err)
-				}
-				return
-			}
-
-			rootPath := base + ".rootCA.pem"
-			root := readProfileCertificate(t, rootPath)
-			if !root.BasicConstraintsValid || !root.IsCA || root.KeyUsage != x509.KeyUsageCertSign|x509.KeyUsageCRLSign {
-				t.Fatalf("unexpected root CA constraints: valid=%v, CA=%v, usage=%v", root.BasicConstraintsValid, root.IsCA, root.KeyUsage)
-			}
-			if len(root.DNSNames) != 0 || len(root.IPAddresses) != 0 || len(root.ExtKeyUsage) != 0 {
-				t.Error("root CA unexpectedly includes server certificate extensions")
-			}
-			if err := root.CheckSignatureFrom(root); err != nil {
-				t.Errorf("root CA is not self-signed: %v", err)
-			}
-			if cert.KeyUsage != x509.KeyUsageDigitalSignature|x509.KeyUsageKeyEncipherment {
-				t.Errorf("unexpected leaf key usage: %v", cert.KeyUsage)
-			}
-			if err := cert.CheckSignatureFrom(root); err != nil {
-				t.Errorf("leaf certificate is not signed by the root CA: %v", err)
-			}
-			roots := x509.NewCertPool()
-			roots.AddCert(root)
-			for _, host := range []string{"example.test", "service.example.test", "127.0.0.1", "::1"} {
-				if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, DNSName: host}); err != nil {
-					t.Errorf("Go cannot verify the TLS chain for %s: %v", host, err)
-				}
-			}
-			if output, err := exec.Command("openssl", "verify", "-CAfile", rootPath, "-purpose", "sslserver", base+".pem.crt").CombinedOutput(); err != nil {
-				t.Errorf("OpenSSL cannot verify the TLS certificate chain: %v\n%s", err, output)
+			checkProfileLeaf(t, cert, base, test.forK8s, isFirefox)
+			if isFirefox {
+				checkFirefoxChain(t, cert, base)
+			} else {
+				checkSelfSignedProfile(t, cert, base)
 			}
 		})
+	}
+}
+
+func checkProfileLeaf(t *testing.T, cert *x509.Certificate, base string, forK8s, isFirefox bool) {
+	t.Helper()
+	if !cert.BasicConstraintsValid || cert.IsCA != (!forK8s && !isFirefox) {
+		t.Fatalf("unexpected certificate CA constraints: valid=%v, CA=%v", cert.BasicConstraintsValid, cert.IsCA)
+	}
+	if len(cert.ExtKeyUsage) != 1 || cert.ExtKeyUsage[0] != x509.ExtKeyUsageServerAuth {
+		t.Fatalf("expected serverAuth usage, got %v", cert.ExtKeyUsage)
+	}
+	for _, host := range []string{"example.test", "service.example.test", "127.0.0.1", "::1"} {
+		if err := cert.VerifyHostname(host); err != nil {
+			t.Errorf("certificate does not cover %s: %v", host, err)
+		}
+	}
+	if err := cert.VerifyHostname("unrelated.test"); err == nil {
+		t.Error("certificate unexpectedly covers an unrelated hostname")
+	}
+	if forK8s {
+		if err := cert.VerifyHostname("localhost"); err != nil {
+			t.Errorf("K8s certificate does not cover localhost: %v", err)
+		}
+	}
+	der, err := os.ReadFile(base + ".der.crt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(der, cert.Raw) {
+		t.Error("DER certificate does not match the PEM certificate")
+	}
+}
+
+func checkSelfSignedProfile(t *testing.T, cert *x509.Certificate, base string) {
+	t.Helper()
+	if err := cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature); err != nil {
+		t.Errorf("expected a self-signed certificate: %v", err)
+	}
+	if _, err := os.Stat(base + ".rootCA.pem"); !os.IsNotExist(err) {
+		t.Errorf("unexpected Firefox root certificate: %v", err)
+	}
+}
+
+func checkFirefoxChain(t *testing.T, cert *x509.Certificate, base string) {
+	t.Helper()
+	rootPath := base + ".rootCA.pem"
+	root := readProfileCertificate(t, rootPath)
+	if !root.BasicConstraintsValid || !root.IsCA || root.KeyUsage != x509.KeyUsageCertSign|x509.KeyUsageCRLSign {
+		t.Fatalf("unexpected root CA constraints: valid=%v, CA=%v, usage=%v", root.BasicConstraintsValid, root.IsCA, root.KeyUsage)
+	}
+	if len(root.DNSNames) != 0 || len(root.IPAddresses) != 0 || len(root.ExtKeyUsage) != 0 {
+		t.Error("root CA unexpectedly includes server certificate extensions")
+	}
+	if err := root.CheckSignatureFrom(root); err != nil {
+		t.Errorf("root CA is not self-signed: %v", err)
+	}
+	if cert.KeyUsage != x509.KeyUsageDigitalSignature|x509.KeyUsageKeyEncipherment {
+		t.Errorf("unexpected leaf key usage: %v", cert.KeyUsage)
+	}
+	if err := cert.CheckSignatureFrom(root); err != nil {
+		t.Errorf("leaf certificate is not signed by the root CA: %v", err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(root)
+	for _, host := range []string{"example.test", "service.example.test", "127.0.0.1", "::1"} {
+		if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, DNSName: host}); err != nil {
+			t.Errorf("Go cannot verify the TLS chain for %s: %v", host, err)
+		}
+	}
+	if output, err := exec.Command("openssl", "verify", "-CAfile", rootPath, "-purpose", "sslserver", base+".pem.crt").CombinedOutput(); err != nil {
+		t.Errorf("OpenSSL cannot verify the TLS certificate chain: %v\n%s", err, output)
 	}
 }
 
