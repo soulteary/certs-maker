@@ -45,20 +45,8 @@ func MakeCerts() error {
 	}
 
 	if define.APP_FOR_FIREFOX && !define.APP_FOR_K8S {
-		if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP1, fileName, expireDays)); err != nil {
-			return fmt.Errorf("generate Firefox root key: %w", err)
-		}
-		if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP2, fileName, expireDays)); err != nil {
-			return fmt.Errorf("generate Firefox root certificate: %w", err)
-		}
-		if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP3, fileName, expireDays)); err != nil {
-			return fmt.Errorf("generate Firefox certificate key: %w", err)
-		}
-		if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP4, fileName, expireDays)); err != nil {
-			return fmt.Errorf("generate Firefox certificate request: %w", err)
-		}
-		if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP5, fileName, expireDays)); err != nil {
-			return fmt.Errorf("sign Firefox certificate: %w", err)
+		if err := generateFirefoxCertificate(fileName, expireDays); err != nil {
+			return err
 		}
 	} else {
 		if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_CMD_TPL, fileName, expireDays)); err != nil {
@@ -71,6 +59,25 @@ func MakeCerts() error {
 	}
 	if _, err := fn.Execute(GetGeneralExecuteCmds(define.CONVERT_KEY_TO_DER, fileName, expireDays)); err != nil {
 		return fmt.Errorf("convert certificate key to DER: %w", err)
+	}
+	return nil
+}
+
+func generateFirefoxCertificate(fileName, expireDays string) error {
+	if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP1, fileName, expireDays)); err != nil {
+		return fmt.Errorf("generate Firefox root key: %w", err)
+	}
+	if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP2, fileName, expireDays)); err != nil {
+		return fmt.Errorf("generate Firefox root certificate: %w", err)
+	}
+	if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP3, fileName, expireDays)); err != nil {
+		return fmt.Errorf("generate Firefox certificate key: %w", err)
+	}
+	if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP4, fileName, expireDays)); err != nil {
+		return fmt.Errorf("generate Firefox certificate request: %w", err)
+	}
+	if _, err := fn.Execute(GetGeneralExecuteCmds(define.GENERATE_FOR_FF_STEP5, fileName, expireDays)); err != nil {
+		return fmt.Errorf("sign Firefox certificate: %w", err)
 	}
 	return nil
 }

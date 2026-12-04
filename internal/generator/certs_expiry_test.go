@@ -94,22 +94,34 @@ func TestMakeCertsStopsOnOpenSSLFailure(t *testing.T) {
 	if err != nil {
 		t.Skip("sh is required for certificate generation")
 	}
-	dir := prepareCertificateTest(t)
-	define.CERT_EXPIRE_DAYS = "7"
-	binDir := t.TempDir()
-	if err := os.Symlink(sh, filepath.Join(binDir, "sh")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", binDir)
-	if err := generator.Generate(); err == nil || !strings.Contains(err.Error(), "generate certificate") {
-		t.Fatalf("expected OpenSSL generation error; got %v", err)
-	}
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) != 1 || files[0].Name() != "expiry.example.com.conf" {
-		t.Fatalf("failed generation must stop before DER conversion: %v", files)
+	for _, tc := range []struct {
+		name      string
+		firefox   bool
+		wantError string
+	}{
+		{name: "default", wantError: "generate certificate"},
+		{name: "firefox", firefox: true, wantError: "generate Firefox root key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := prepareCertificateTest(t)
+			define.CERT_EXPIRE_DAYS = "7"
+			define.APP_FOR_FIREFOX = tc.firefox
+			binDir := t.TempDir()
+			if err := os.Symlink(sh, filepath.Join(binDir, "sh")); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", binDir)
+			if err := generator.Generate(); err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("expected OpenSSL generation error; got %v", err)
+			}
+			files, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 1 || files[0].Name() != "expiry.example.com.conf" {
+				t.Fatalf("failed generation must stop before DER conversion: %v", files)
+			}
+		})
 	}
 }
 
