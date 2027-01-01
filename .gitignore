@@ -5,3 +5,4 @@ certs
 coverage.out
 coverage.html
 *.key
+/dist/
